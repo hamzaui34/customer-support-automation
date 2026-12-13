@@ -192,27 +192,40 @@ def create_ticket(ticket: TicketCreate, db:Session = Depends(get_db)):
     return new_ticket
 
 
+
 @app.get("/gmail/emails", response_model=list[CustomerEmail])
-def get_gmail_emails(max_results: int = 5, query: str = "subject:Support test"):
-    service = get_gmail_service()
+def get_gmail_emails(
+    max_results: int = 5,
+    query: str = "subject:Support test"
+):
+    try:
+        logger.info("Starting Gmail email retrieval")
 
-    messages = get_recent_messages(
-        service,
-        max_results=max_results,
-        query=query
-    )
+        service = get_gmail_service()
 
-    customer_emails = []
+        logger.info("Gmail authentication successful")
 
-    for message in messages:
-        details = get_message_details(service, message["id"])
+        messages = get_recent_messages(
+            service,
+            max_results=max_results,
+            query=query
+        )
 
-        customer_email = create_customer_email(details)
+        customer_emails = []
 
-        if is_processable_email(customer_email):
-            customer_emails.append(customer_email)
+        for message in messages:
+            details = get_message_details(service, message["id"])
+            customer_email = create_customer_email(details)
 
-    return customer_emails
+            if is_processable_email(customer_email):
+                customer_emails.append(customer_email)
+
+        return customer_emails
+
+    except Exception:
+        logger.exception("Gmail email retrieval failed")
+        raise
+
 
 @app.patch("/tickets/{ticket_id}", response_model=TicketResponse)
 def update_ticket(
