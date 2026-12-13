@@ -7,9 +7,8 @@ class Settings(BaseSettings):
 
     debug: bool = False
 
-    ai_api_key: str | None = None
-
     database_url: str | None = None
+    groq_api_key: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

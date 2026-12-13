@@ -7,4 +7,15 @@ wheels/
 *.egg-info
 
 # Virtual environments
-.venv
+.venv/
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Google OAuth secrets
+credentials.json
+token.json
+# OAuth token backups
+token_backup.json
