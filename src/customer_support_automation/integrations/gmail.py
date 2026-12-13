@@ -1,3 +1,7 @@
+import json
+import os
+
+from customer_support_automation.config import settings
 import base64
 from pathlib import Path
 from customer_support_automation.schemas import CustomerEmail
@@ -22,42 +26,66 @@ SCOPES = [
 ]
 
 
+
 def get_gmail_service():
     """Authenticate and return a Gmail API service."""
 
     creds = None
 
-    if not CREDENTIALS_FILE.exists():
-        raise FileNotFoundError(
-            "credentials.json was not found in the project root."
-        )
+    if settings.app_env == "production":
+        # Load credentials from Vercel environment variables
+        encoded_token = os.getenv("GMAIL_TOKEN_JSON_B64")
 
-    # Load previously saved authorization
-    if TOKEN_FILE.exists():
-        creds = Credentials.from_authorized_user_file(
-            str(TOKEN_FILE),
+        if not encoded_token:
+            raise RuntimeError(
+                "GMAIL_TOKEN_JSON_B64 is not configured."
+            )
+
+        token_json = base64.b64decode(encoded_token).decode("utf-8")
+        token_info = json.loads(token_json)
+
+        creds = Credentials.from_authorized_user_info(
+            token_info,
             SCOPES
         )
 
-    # Refresh an expired token or start OAuth authorization
-    if creds and creds.expired and creds.refresh_token:
+    else:
+        # Keep the existing local authentication workflow
+        if not CREDENTIALS_FILE.exists():
+            raise FileNotFoundError(
+                "credentials.json was not found in the project root."
+            )
+
+        if TOKEN_FILE.exists():
+            creds = Credentials.from_authorized_user_file(
+                str(TOKEN_FILE),
+                SCOPES
+            )
+
+        if not creds or not creds.valid:
+            flow = InstalledAppFlow.from_client_secrets_file(
+                str(CREDENTIALS_FILE),
+                SCOPES
+            )
+
+            creds = flow.run_local_server(port=0)
+
+    # Refresh expired credentials
+    if creds.expired and creds.refresh_token:
         creds.refresh(Request())
 
-    elif not creds or not creds.valid:
-        flow = InstalledAppFlow.from_client_secrets_file(
-            str(CREDENTIALS_FILE),
-            SCOPES
+    elif not creds.valid:
+        raise RuntimeError(
+            "Gmail credentials are invalid or cannot be refreshed."
         )
 
-        creds = flow.run_local_server(port=0)
+    # Save token only during local development
+    if settings.app_env != "production":
+        TOKEN_FILE.write_text(
+            creds.to_json(),
+            encoding="utf-8"
+        )
 
-    # Save authorization for future runs
-    TOKEN_FILE.write_text(
-        creds.to_json(),
-        encoding="utf-8"
-    )
-
-    # Build the Gmail API service
     service = build(
         "gmail",
         "v1",
@@ -65,6 +93,7 @@ def get_gmail_service():
     )
 
     return service
+
 
 
 def get_recent_messages(service, max_results=5, query=None):
