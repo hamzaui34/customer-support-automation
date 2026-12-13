@@ -5,14 +5,21 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker
 from customer_support_automation.config import settings
 
 
+# Select the database based on the environment
+if settings.app_env == "production":
+    database_url = settings.neon_database_url
+else:
+    database_url = settings.database_url
+
+
 # Validate database configuration
-if not settings.database_url:
-    raise RuntimeError("DATABASE_URL is not configured")
+if not database_url:
+    raise RuntimeError("Database URL is not configured for this environment")
 
 
 # Create the database engine
 engine = create_engine(
-    settings.database_url,
+    database_url,
     echo=settings.debug,
     pool_pre_ping=True
 )

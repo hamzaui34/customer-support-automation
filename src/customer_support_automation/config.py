@@ -1,13 +1,16 @@
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-
     app_name: str = "Customer Support Automation"
-
     debug: bool = False
+    app_env: str = "local"
 
     database_url: str | None = None
+    neon_database_url: str | None = None
+    neon_direct_database_url: str | None = None
+
     groq_api_key: str | None = None
 
     model_config = SettingsConfigDict(
