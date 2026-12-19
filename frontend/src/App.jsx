@@ -8,11 +8,7 @@ import Sidebar from './components/Sidebar'
 import Dashboard from './components/Dashboard'
 import Tickets from './components/Tickets'
 
-import {
-  getTickets,
-  createTicket,
-  updateTicket,
-} from './services/ticketService'
+import { getTickets, createTicket, updateTicket } from "./services/TicketService.js";
 
 // Convert backend status into frontend format
 function formatStatus(status) {

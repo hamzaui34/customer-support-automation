@@ -22,7 +22,7 @@ import {
 import {
     getGmailEmails,
     syncGmailEmails,
-} from '../services/ticketService'
+} from '../services/TicketService.js'
 
 const sections = [
     { id: 'general', label: 'General', icon: SlidersHorizontal },
