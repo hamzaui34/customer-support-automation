@@ -10,6 +10,7 @@ from customer_support_automation.integrations.gmail import (
     is_processable_email,
     extract_sender_address,
 )
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from customer_support_automation.schemas import CustomerEmail
 from sqlalchemy.orm import Session
@@ -25,7 +26,16 @@ app = FastAPI(
     description="Backend API for our AI-powered customer support system",
     version="1.0.0"
 )
-
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # 1. Define the dependency FIRST
@@ -76,7 +86,6 @@ def get_ticket(
 
 
 
-
 @app.post("/gmail/sync", response_model=list[TicketResponse])
 def sync_gmail_emails(
     max_results: int = 5,
@@ -91,13 +100,13 @@ def sync_gmail_emails(
         query=query
     )
 
-    new_tickets = []
+    synced_tickets = []
 
     try:
         for message in messages:
             message_id = message["id"]
 
-            # Check PostgreSQL for an already processed Gmail message
+            # 1. Skip Gmail messages already processed.
             existing_ticket = db.scalar(
                 select(Ticket.id).where(
                     Ticket.gmail_message_id == message_id
@@ -129,52 +138,97 @@ def sync_gmail_emails(
                 email=sender
             )
 
+            # 2. Run AI classification on the latest email.
             ai_result = None
-            logger.info("AI classification started for gmail message %s", message_id)
 
+            logger.info(
+                "AI classification started for gmail message %s",
+                message_id
+            )
 
             try:
                 ai_response = ticket_agent.run_sync(body)
                 ai_result = ai_response.output
 
                 if ai_result.confidence < 0.60:
-                    logger.warning("Low AI confidence for gmail message %s: %s",
-                                   message_id,
-                                   ai_result.confidence
-                                   )
-                logger.info("AI classification completed for gmail message %s", message_id)  
+                    logger.warning(
+                        "Low AI confidence for gmail message %s: %s",
+                        message_id,
+                        ai_result.confidence
+                    )
 
+                logger.info(
+                    "AI classification completed for gmail message %s",
+                    message_id
+                )
 
             except Exception:
                 logger.exception(
                     "AI classification failed for Gmail message %s",
                     message_id
-                )  
+                )
 
-            new_ticket = Ticket(
-                subject=ticket_data.subject,
-                message=ticket_data.message,
-                email=str(ticket_data.email),
-                gmail_message_id=message_id,
-                ai_category=ai_result.category if ai_result else None,
-                ai_urgency=ai_result.urgency if ai_result else None,
-                ai_summary=ai_result.summary if ai_result else None,
-                ai_confidence=ai_result.confidence if ai_result else None
+            # 3. Find an identical manually created ticket.
+            matching_ticket = db.scalar(
+                select(Ticket)
+                .where(
+                    Ticket.gmail_message_id.is_(None),
+                    Ticket.email == str(ticket_data.email),
+                    Ticket.subject == ticket_data.subject,
+                    Ticket.message == ticket_data.message
+                )
+                .limit(1)
             )
 
-            db.add(new_ticket)
-            new_tickets.append(new_ticket)
+            if matching_ticket is not None:
+                # 4. Update the existing ticket with Gmail information.
+                matching_ticket.subject = ticket_data.subject
+                matching_ticket.message = ticket_data.message
+                matching_ticket.email = str(ticket_data.email)
+                matching_ticket.gmail_message_id = message_id
+
+                # Preserve existing AI information if classification fails.
+                if ai_result is not None:
+                    matching_ticket.ai_category = ai_result.category
+                    matching_ticket.ai_urgency = ai_result.urgency
+                    matching_ticket.ai_summary = ai_result.summary
+                    matching_ticket.ai_confidence = ai_result.confidence
+
+                synced_tickets.append(matching_ticket)
+
+                logger.info(
+                    "Updated existing ticket %s using Gmail message %s",
+                    matching_ticket.id,
+                    message_id
+                )
+
+            else:
+                # 5. No matching manual ticket: create a new one.
+                new_ticket = Ticket(
+                    subject=ticket_data.subject,
+                    message=ticket_data.message,
+                    email=str(ticket_data.email),
+                    gmail_message_id=message_id,
+                    ai_category=ai_result.category if ai_result else None,
+                    ai_urgency=ai_result.urgency if ai_result else None,
+                    ai_summary=ai_result.summary if ai_result else None,
+                    ai_confidence=ai_result.confidence if ai_result else None
+                )
+
+                db.add(new_ticket)
+                synced_tickets.append(new_ticket)
 
         db.commit()
 
-        for ticket in new_tickets:
+        for ticket in synced_tickets:
             db.refresh(ticket)
 
-        return new_tickets
+        return synced_tickets
 
     except Exception:
         db.rollback()
         raise
+
 
 
 @app.post("/tickets", response_model=TicketResponse, status_code=status.HTTP_201_CREATED)

@@ -30,11 +30,13 @@ services:
     env_file:
       - .env
 
+
     environment:
       DATABASE_URL: postgresql+pg8000://support_user:support_password@db:5432/support_db
+      GMAIL_HEADLESS: "true"
 
     ports:
-      - "8000:8000"
+      - "8000:10000"
 
     volumes:
       - ./credentials.json:/app/credentials.json:ro
